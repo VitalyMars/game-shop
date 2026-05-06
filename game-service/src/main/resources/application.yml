@@ -1,0 +1,17 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/gamesdb
+    username: postgres
+    password: postgres
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update   # создаёт/обновляет таблицы автоматически, пока тестируем
+    show-sql: true       # чтобы видеть SQL-запросы в логах
+    properties:
+      hibernate:
+        format_sql: true
+
+server:
+  port: 8081
