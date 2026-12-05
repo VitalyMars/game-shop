@@ -1,44 +1,34 @@
 package vit.fill.orderservice.api;
 
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import vit.fill.commonlibs.order.CreateOrderRequestDto;
+import vit.fill.commonlibs.order.OrderDto;
 import vit.fill.orderservice.domain.OrderPaymentRequest;
 import vit.fill.orderservice.domain.OrderProcessor;
-import vit.fill.orderservice.domain.db.OrderEntityMapper;
-import vit.fill.commonlibs.order.OrderDto;
-@Slf4j
+import java.net.URI;
+
 @RestController
 @RequestMapping("/orders")
 @RequiredArgsConstructor
 public class OrderController {
-
     private final OrderProcessor service;
-    private final OrderEntityMapper mapper;
 
     @PostMapping
-    public OrderDto create(
-            @RequestBody vit.fill.commonlibs.order.CreateOrderRequestDto requestDto
-    ){
-        log.info("Creating order for customer with id = {}", requestDto.customerId());
-        var saved = service.create(requestDto);
-        return mapper.toOrderDto(saved);
+    public ResponseEntity<OrderDto> create(@Valid @RequestBody CreateOrderRequestDto request) {
+        var order = service.create(request);
+        return ResponseEntity.created(URI.create("/orders/" + order.id())).body(order);
     }
 
     @GetMapping("/{id}")
-    public vit.fill.commonlibs.order.OrderDto get(
-            @PathVariable Long id
-    ){
-        log.info("Retrieving order with id = {}", id);
-        var found = service.getOrderOrThrow(id);
-        return mapper.toOrderDto(found);
+    public OrderDto get(@PathVariable Long id) {
+        return service.get(id);
     }
 
     @PostMapping("/pay")
-    public OrderDto paymentCre(
-            @RequestBody OrderPaymentRequest request
-    ){
-        var entity = service.processPayment(request);
-        return mapper.toOrderDto(entity);
+    public OrderDto pay(@Valid @RequestBody OrderPaymentRequest request) {
+        return service.processPayment(request);
     }
 }

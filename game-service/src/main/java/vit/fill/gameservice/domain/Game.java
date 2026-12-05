@@ -1,9 +1,6 @@
 package vit.fill.gameservice.domain;
 
-public record Game(
-        Long id,
-        String title,
-        Integer price,
-        String genre
-) {
+import java.math.BigDecimal;
+
+public record Game(Long id, String title, BigDecimal price, String genre) {
 }

@@ -1,26 +1,18 @@
 package vit.fill.orderservice.kafka;
 
-import lombok.AllArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.kafka.annotation.EnableKafka;
+import lombok.RequiredArgsConstructor;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.stereotype.Component;
 import vit.fill.commonlibs.kafka.DeliveryAssignedEvent;
 import vit.fill.orderservice.domain.OrderProcessor;
 
-@Slf4j
-@AllArgsConstructor
-@EnableKafka
+@Component
+@RequiredArgsConstructor
 public class DeliveryAssignedKafkaConsumer {
+    private final OrderProcessor orderProcessor;
 
-    private final OrderProcessor orderProcessors;
-
-    @KafkaListener(
-            topics = "${delivery-assigned-topic}",
-            containerFactory = "deliveryAssignedEventEventListenerFactory"
-    )
+    @KafkaListener(topics = "${delivery-assigned-topic}")
     public void listen(DeliveryAssignedEvent event) {
-        log.info("Received delivery assigned event: {}", event);
-
-        orderProcessors.processDeliveryAssigned(event);
+        orderProcessor.processDeliveryAssigned(event);
     }
 }

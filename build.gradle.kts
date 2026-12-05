@@ -1,51 +1,65 @@
+import io.spring.gradle.dependencymanagement.dsl.DependencyManagementExtension
+
 plugins {
-    java
-    id("org.springframework.boot") version "3.5.10"
-    id("io.spring.dependency-management") version "1.1.7"
+    base
+    id("org.springframework.boot") version "3.5.10" apply false
+    id("io.spring.dependency-management") version "1.1.7" apply false
 }
 
-group = "vit.fill"
-version = "0.0.1-SNAPSHOT"
-description = "payment-service"
+allprojects {
+    group = "vit.fill"
+    version = "0.1.0-SNAPSHOT"
+    repositories { mavenCentral() }
+}
 
-java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(21)
+subprojects {
+    apply(plugin = "java")
+    apply(plugin = "io.spring.dependency-management")
+    apply(plugin = "jacoco")
+
+    extensions.configure<JavaPluginExtension> {
+        toolchain.languageVersion.set(JavaLanguageVersion.of(21))
+    }
+    extensions.configure<DependencyManagementExtension> {
+        imports { mavenBom("org.springframework.boot:spring-boot-dependencies:3.5.10") }
+    }
+    extensions.configure<JacocoPluginExtension> { toolVersion = "0.8.13" }
+
+    dependencies {
+        add("compileOnly", "org.projectlombok:lombok")
+        add("annotationProcessor", "org.projectlombok:lombok")
+        add("testImplementation", "org.springframework.boot:spring-boot-starter-test")
+        add("testRuntimeOnly", "org.junit.platform:junit-platform-launcher")
+    }
+    tasks.withType<JavaCompile>().configureEach {
+        options.encoding = "UTF-8"
+        options.compilerArgs.add("-parameters")
+    }
+    tasks.withType<Test>().configureEach {
+        useJUnitPlatform()
+        testLogging { events("failed", "skipped") }
+    }
+    tasks.named<Test>("test") {
+        exclude("**/*IT.class")
+        finalizedBy("jacocoTestReport")
+    }
+    val sourceSets = extensions.getByType<SourceSetContainer>()
+    val integrationTest = tasks.register<Test>("integrationTest") {
+        description = "Runs integration tests against disposable Docker containers."
+        group = "verification"
+        testClassesDirs = sourceSets["test"].output.classesDirs
+        classpath = sourceSets["test"].runtimeClasspath
+        include("**/*IT.class")
+        shouldRunAfter(tasks.named("test"))
+    }
+    tasks.named("check") { dependsOn(integrationTest) }
+    tasks.named<JacocoReport>("jacocoTestReport") {
+        reports {
+            xml.required.set(true)
+            html.required.set(true)
+        }
     }
 }
 
-repositories {
-    mavenCentral()
-}
-
-dependencies {
-    implementation(project(":common-libs"))
-    // Web (REST API)
-    implementation("org.springframework.boot:spring-boot-starter-web")
-
-    // JPA
-    implementation("org.springframework.boot:spring-boot-starter-data-jpa")
-
-    // Validation
-    implementation("org.springframework.boot:spring-boot-starter-validation")
-
-    // Lombok
-    compileOnly("org.projectlombok:lombok:1.18.30")
-    annotationProcessor("org.projectlombok:lombok:1.18.30")
-
-    // PostgreSQL
-    runtimeOnly("org.postgresql:postgresql:42.7.7")
-
-    // Tests
-    testImplementation("org.springframework.boot:spring-boot-starter-test")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-
-    implementation("org.mapstruct:mapstruct:1.6.3")
-    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:2.6.0")
-    annotationProcessor("org.mapstruct:mapstruct-processor:1.6.0")
-    annotationProcessor("org.projectlombok:lombok-mapstruct-binding:0.2.0")
-}
-
-tasks.withType<Test> {
-    useJUnitPlatform()
-}
+tasks.named("check") { dependsOn(subprojects.map { "${it.path}:check" }) }
+tasks.named("assemble") { dependsOn(subprojects.map { "${it.path}:assemble" }) }

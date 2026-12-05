@@ -1,57 +1,34 @@
 package vit.fill.deliveryservice.kafka;
 
-import vit.fill.commonlibs.kafka.DeliveryAssignedEvent;
-import vit.fill.commonlibs.kafka.OrderPaidEvent;
-import org.apache.kafka.clients.consumer.ConsumerConfig;
-import org.apache.kafka.clients.producer.ProducerConfig;
-import org.apache.kafka.common.serialization.LongDeserializer;
-import org.apache.kafka.common.serialization.LongSerializer;
-import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
-import org.springframework.kafka.config.KafkaListenerContainerFactory;
-import org.springframework.kafka.core.ConsumerFactory;
-import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
-import org.springframework.kafka.core.DefaultKafkaProducerFactory;
+import org.apache.kafka.common.TopicPartition;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.*;
+import org.springframework.kafka.config.TopicBuilder;
+import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.support.serializer.JsonDeserializer;
-import org.springframework.kafka.support.serializer.JsonSerializer;
-
-import java.util.Map;
+import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
+import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.util.backoff.FixedBackOff;
 
 @Configuration
+@EnableScheduling
 public class KafkaConfiguration {
-
     @Bean
-    DefaultKafkaProducerFactory<Long, DeliveryAssignedEvent> deliveryAssignedEventProducerFactory(KafkaProperties properties) {
-        Map<String, Object> producerProperties = properties.buildProducerProperties(null);
-        producerProperties.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, LongSerializer.class);
-        producerProperties.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class);
-        return new DefaultKafkaProducerFactory<>(producerProperties);
+    KafkaAdmin.NewTopics topics(@Value("${order-paid-topic}") String paid,
+                                @Value("${delivery-assigned-topic}") String assigned) {
+        return new KafkaAdmin.NewTopics(
+                TopicBuilder.name(paid).partitions(1).replicas(1).build(),
+                TopicBuilder.name(assigned).partitions(1).replicas(1).build(),
+                TopicBuilder.name(paid + ".DLT").partitions(1).replicas(1).build(),
+                TopicBuilder.name(assigned + ".DLT").partitions(1).replicas(1).build());
     }
 
     @Bean
-    KafkaTemplate<Long, DeliveryAssignedEvent>  deliveryAssignedEventKafkaTemplate(
-            DefaultKafkaProducerFactory<Long, DeliveryAssignedEvent> orderPaidEventProducerFactory
-    ) {
-        return new KafkaTemplate<>(orderPaidEventProducerFactory);
-    }
-
-    @Bean
-    public ConsumerFactory<Long, OrderPaidEvent> orderPaidEventConsumerFactory(KafkaProperties kafkaProperties) {
-        Map<String, Object> props = kafkaProperties.buildConsumerProperties(null);
-        props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, LongDeserializer.class);
-        props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, JsonDeserializer.class);
-        props.put(JsonDeserializer.TRUSTED_PACKAGES, "vit.fill.commonlibs.kafka");
-        return new DefaultKafkaConsumerFactory<>(props);
-    }
-
-    @Bean
-    public KafkaListenerContainerFactory<?> orderPaidEventListenerFactory(ConsumerFactory<Long, OrderPaidEvent> orderPaidEventConsumerFactory) {
-        var factory = new ConcurrentKafkaListenerContainerFactory<Long, OrderPaidEvent>();
-        factory.setConsumerFactory(orderPaidEventConsumerFactory);
-        factory.setBatchListener(false);
-        return factory;
+    DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<Object, Object> template) {
+        var recoverer = new DeadLetterPublishingRecoverer(template,
+                (record, exception) -> new TopicPartition(record.topic() + ".DLT", record.partition()));
+        recoverer.setFailIfSendResultIsError(true);
+        return new DefaultErrorHandler(recoverer, new FixedBackOff(1000L, 2L));
     }
 }

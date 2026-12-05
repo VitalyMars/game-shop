@@ -1,9 +1,11 @@
 package vit.fill.orderservice.domain;
 
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import vit.fill.commonlibs.payment.PaymentMethod;
 
 public record OrderPaymentRequest(
-        Long orderId,
-        PaymentMethod paymentMethod
+        @NotNull @Positive Long orderId,
+        @NotNull PaymentMethod paymentMethod
 ) {
 }

@@ -1,7 +1,9 @@
 package vit.fill.commonlibs.order;
 
+import jakarta.validation.constraints.*;
+
 public record OrderGameRequestDto(
-        Long gameId,
-        Long quantity
+        @NotNull @Positive Long gameId,
+        @NotNull @Positive @Max(100) Long quantity
 ) {
 }

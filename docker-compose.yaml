@@ -3,47 +3,137 @@ services:
     image: postgres:16
     restart: unless-stopped
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: orders
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_DB: postgres
     healthcheck:
-      test: pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d postgres"]
+      interval: 5s
       timeout: 5s
-      start_period: 10s
-      retries: 5
+      retries: 10
+
+  db-init:
+    image: postgres:16
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGUSER: ${DB_USER:-postgres}
+      PGPASSWORD: ${DB_PASSWORD:-postgres}
+    volumes:
+      - ./infra/create-databases.sql:/setup/create-databases.sql:ro
+    command: ["psql", "-h", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-f", "/setup/create-databases.sql"]
+    restart: "no"
 
   kafka:
     image: confluentinc/cp-kafka:8.1.1
     restart: unless-stopped
     ports:
-      - "29092:29092"
-      - "9092:9092"
+      - "127.0.0.1:${KAFKA_PORT:-9092}:9092"
     volumes:
       - kafka_data:/var/lib/kafka/data
     environment:
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:${KAFKA_PORT:-9092}
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,CONTROLLER:PLAINTEXT
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
       KAFKA_NODE_ID: 1
       CLUSTER_ID: lcEE_0O5R_2ueRWWNGLdXg
       KAFKA_PROCESS_ROLES: controller,broker
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://0.0.0.0:9092,CONTROLLER://kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
     healthcheck:
-      test: kafka-topics --bootstrap-server localhost:9092 --list
-      interval: 10s
-      timeout: 5s
+      test: ["CMD-SHELL", "kafka-topics --bootstrap-server kafka:29092 --list"]
+      interval: 5s
+      timeout: 10s
       start_period: 30s
-      retries: 5
-    labels:
-      amplicode.image: confluent/kafka
+      retries: 10
+
+  game-service:
+    profiles: ["app"]
+    mem_limit: 768m
+    build:
+      context: .
+      args:
+        SERVICE: game-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/gamesdb
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+    ports:
+      - "127.0.0.1:${GAME_PORT:-8081}:8081"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+
+  payment-service:
+    profiles: ["app"]
+    mem_limit: 768m
+    build:
+      context: .
+      args:
+        SERVICE: payment-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/paymentdb
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+    ports:
+      - "127.0.0.1:${PAYMENT_PORT:-8083}:8083"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+
+  order-service:
+    profiles: ["app"]
+    mem_limit: 768m
+    build:
+      context: .
+      args:
+        SERVICE: order-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/orderdb
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      PAYMENT_SERVICE_URL: http://payment-service:8083
+      GAME_SERVICE_URL: http://game-service:8081
+    ports:
+      - "127.0.0.1:${ORDER_PORT:-8082}:8082"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+      game-service:
+        condition: service_started
+      payment-service:
+        condition: service_started
+
+  delivery-service:
+    profiles: ["app"]
+    mem_limit: 768m
+    build:
+      context: .
+      args:
+        SERVICE: delivery-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/deliverydb
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    ports:
+      - "127.0.0.1:${DELIVERY_PORT:-8084}:8084"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
 
 volumes:
   postgres_data:

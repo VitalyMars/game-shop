@@ -2,7 +2,8 @@ package vit.fill.orderservice.domain.db;
 
 import jakarta.persistence.*;
 import lombok.*;
-
+import vit.fill.commonlibs.order.OrderStatus;
+import vit.fill.commonlibs.payment.PaymentMethod;
 import java.math.BigDecimal;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -11,33 +12,41 @@ import java.util.Set;
 @Table(name = "orders")
 @Getter
 @Setter
-@AllArgsConstructor
 @NoArgsConstructor
 public class OrderEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "id", nullable = false)
     private Long id;
 
-    @Column(name = "customer_id")
+    @Version
+    private Long version;
+
+    @Column(nullable = false)
     private Long customerId;
 
-    @Column(name = "address")
+    @Column(nullable = false, length = 500)
     private String address;
 
-    @Column(name = "courier_name")
     private String courierName;
-
-    @Column(name = "eta_minutes")
     private Integer etaMinutes;
 
-    @Column(name = "total_amount")
+    @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal totalAmount;
 
-    @Column(name = "status")
+    @Column(name = "status", nullable = false)
     @Enumerated(EnumType.STRING)
-    private vit.fill.commonlibs.order.OrderStatus orderStatus;
+    private OrderStatus orderStatus;
+
+    private Long paymentId;
+
+    @Enumerated(EnumType.STRING)
+    private PaymentMethod paymentMethod;
+
+    // Stored in the same transaction as PAID; the publisher retries until Kafka acknowledges.
+    @Column(nullable = false)
+    private boolean paymentEventPublished;
 
     @OneToMany(mappedBy = "order", cascade = CascadeType.PERSIST, orphanRemoval = true)
+    @OrderBy("id")
     private Set<OrderGameEntity> games = new LinkedHashSet<>();
 }

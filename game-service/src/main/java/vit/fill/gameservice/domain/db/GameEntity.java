@@ -2,24 +2,25 @@ package vit.fill.gameservice.domain.db;
 
 import jakarta.persistence.*;
 import lombok.*;
+import java.math.BigDecimal;
 
 @Entity
 @Table(name = "games")
-@Data
+@Getter
+@Setter
 @AllArgsConstructor
 @NoArgsConstructor
 public class GameEntity {
     @Id
-    @GeneratedValue(strategy = GenerationType.SEQUENCE)
-    @Column(name = "id", nullable = false)
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "title")
+    @Column(nullable = false)
     private String title;
 
-    @Column(name = "price")
-    private Integer price;
+    @Column(nullable = false, precision = 19, scale = 2)
+    private BigDecimal price;
 
-    @Column(name = "genre")
+    @Column(nullable = false)
     private String genre;
 }

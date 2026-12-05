@@ -2,20 +2,11 @@ package vit.fill.paymentservice.api;
 
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
-import org.mapstruct.MappingConstants;
-import org.mapstruct.ReportingPolicy;
-import vit.fill.commonlibs.payment.CreatePaymentRequestDto;
+import vit.fill.commonlibs.payment.CreatePaymentResponseDto;
 import vit.fill.paymentservice.PaymentEntity;
 
-@Mapper(
-        unmappedTargetPolicy = ReportingPolicy.IGNORE,
-        componentModel = MappingConstants.ComponentModel.SPRING
-)
+@Mapper(componentModel = "spring")
 public interface PaymentEntityMapper {
-
-    PaymentEntity toEntity(CreatePaymentRequestDto requestDto);
-
     @Mapping(source = "id", target = "paymentId")
-    vit.fill.commonlibs.payment.CreatePaymentResponseDto toResponseDto(PaymentEntity entity);
-
+    CreatePaymentResponseDto toResponseDto(PaymentEntity entity);
 }

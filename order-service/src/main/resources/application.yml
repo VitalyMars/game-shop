@@ -1,29 +1,61 @@
 server:
-  port: 8082
+  port: ${SERVER_PORT:8082}
 
 spring:
+  application:
+    name: order-service
   datasource:
-    url: jdbc:postgresql://localhost:5432/orderdb
-    username: postgres
-    password: postgres
-    driver-class-name: org.postgresql.Driver
-
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/orderdb}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:postgres}
   jpa:
+    open-in-view: false
     hibernate:
-      ddl-auto: update
-    show-sql: true
-    properties:
-      hibernate:
-        format_sql: true
-
+      ddl-auto: validate
+  mvc:
+    problemdetails:
+      enabled: true
   kafka:
-    bootstrap-servers: localhost:9092
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
       key-serializer: org.apache.kafka.common.serialization.LongSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all
+      properties:
+        max.block.ms: 5000
+        delivery.timeout.ms: 10000
+        request.timeout.ms: 5000
+    consumer:
+      group-id: order-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.LongDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
+        spring.json.trusted.packages: vit.fill.commonlibs.kafka
+        spring.json.value.default.type: vit.fill.commonlibs.kafka.DeliveryAssignedEvent
+    listener:
+      ack-mode: record
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
 
 payment-service:
-  base-url: http://localhost:8083
+  base-url: ${PAYMENT_SERVICE_URL:http://localhost:8083}
+game-service:
+  base-url: ${GAME_SERVICE_URL:http://localhost:8081}
 
 order-paid-topic: order.events
 delivery-assigned-topic: delivery.events
+app:
+  events:
+    publisher-enabled: true
+    publish-delay-ms: 1000

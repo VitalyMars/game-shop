@@ -1,34 +1,30 @@
 package vit.fill.deliveryservice.domain;
 
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-import java.math.BigDecimal;
-import java.util.LinkedHashSet;
-import java.util.Set;
+import lombok.*;
 
 @Entity
 @Table(name = "deliveries")
-@Data
-@AllArgsConstructor
+@Getter
+@Setter
 @NoArgsConstructor
 public class DeliveryEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "id", nullable = false)
     private Long id;
 
-    @Column(name = "orderId", nullable = false, unique = true)
+    @Column(name = "order_id", nullable = false, unique = true)
     private Long orderId;
 
-    @Column(name = "courier_name", nullable = false)
+    @Column(nullable = false)
     private String courierName;
 
-    @Column(name = "address")
+    @Column(nullable = false, length = 500)
     private String address;
 
-    @Column(name = "eta_minutes")
+    @Column(nullable = false)
     private Integer etaMinutes;
+
+    @Column(nullable = false)
+    private boolean assignedEventPublished;
 }

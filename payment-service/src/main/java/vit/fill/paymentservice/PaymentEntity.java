@@ -1,37 +1,32 @@
 package vit.fill.paymentservice;
 
-
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 import vit.fill.commonlibs.payment.PaymentMethod;
-
+import vit.fill.commonlibs.payment.PaymentStatus;
 import java.math.BigDecimal;
 
 @Entity
-@Table(name = "payments")
-@Data
-@AllArgsConstructor
+@Table(name = "payments", uniqueConstraints = @UniqueConstraint(columnNames = "order_id"))
+@Getter
+@Setter
 @NoArgsConstructor
 public class PaymentEntity {
     @Id
-    @GeneratedValue(strategy = GenerationType.SEQUENCE)
-    @Column(name = "id", nullable = false)
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "orderId")
+    @Column(name = "order_id", nullable = false)
     private Long orderId;
 
-    @Column(name = "total_amount")
+    @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal totalAmount;
 
-    @Column(name = "payment_status")
     @Enumerated(EnumType.STRING)
-    private vit.fill.commonlibs.payment.PaymentStatus paymentStatus;
+    @Column(nullable = false)
+    private PaymentStatus paymentStatus;
 
-    @Column(name = "payment_method")
     @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
     private PaymentMethod paymentMethod;
-
 }

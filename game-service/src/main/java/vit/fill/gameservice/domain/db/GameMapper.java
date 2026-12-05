@@ -1,29 +1,11 @@
 package vit.fill.gameservice.domain.db;
 
+import org.springframework.stereotype.Component;
 import vit.fill.gameservice.domain.Game;
 
+@Component
 public class GameMapper {
-
-    public Game toDomain(
-            GameEntity entity
-    ){
-        return new Game(
-                entity.getId(),
-                entity.getTitle(),
-                entity.getPrice(),
-                entity.getGenre()
-        );
+    public Game toDomain(GameEntity entity) {
+        return new Game(entity.getId(), entity.getTitle(), entity.getPrice(), entity.getGenre());
     }
-
-    public GameEntity toDomain(
-            Game game
-    ){
-        return new GameEntity(
-                game.id(),
-                game.title(),
-                game.price(),
-                game.genre()
-        );
-    }
-
 }
