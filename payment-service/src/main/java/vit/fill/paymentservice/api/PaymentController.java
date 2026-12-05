@@ -1,30 +1,20 @@
 package vit.fill.paymentservice.api;
 
-
-import lombok.AllArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.*;
 import vit.fill.commonlibs.payment.CreatePaymentRequestDto;
+import vit.fill.commonlibs.payment.CreatePaymentResponseDto;
 import vit.fill.paymentservice.domain.PaymentService;
 
-@Slf4j
 @RestController
-@AllArgsConstructor
+@RequiredArgsConstructor
 @RequestMapping("/api/payments")
 public class PaymentController {
-
     private final PaymentService service;
 
     @PostMapping
-    public vit.fill.commonlibs.payment.CreatePaymentResponseDto createPayment(
-            @RequestBody CreatePaymentRequestDto requestDto
-    ){
-        log.info("Received request : paymentRequest = {}", requestDto);
-
-        return service.createPay(requestDto);
+    public CreatePaymentResponseDto createPayment(@Valid @RequestBody CreatePaymentRequestDto request) {
+        return service.createPay(request);
     }
-
 }

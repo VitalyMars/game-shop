@@ -1,10 +1,12 @@
 package vit.fill.commonlibs.order;
 
-import java.util.Set;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import java.util.List;
 
 public record CreateOrderRequestDto(
-        Long customerId,
-        String address,
-        Set<OrderGameRequestDto> games
+        @NotNull @Positive Long customerId,
+        @NotBlank @Size(max = 500) String address,
+        @NotEmpty @Size(max = 100) List<@NotNull @Valid OrderGameRequestDto> games
 ) {
 }

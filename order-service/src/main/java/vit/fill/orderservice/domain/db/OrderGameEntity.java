@@ -25,13 +25,13 @@ public class OrderGameEntity {
     @JoinColumn(name = "order_id", nullable = false)
     private OrderEntity order;
 
-    @Column(name = "game_id")
+    @Column(name = "game_id", nullable = false)
     private Long gameId;
 
-    @Column(name = "quantity")
+    @Column(name = "quantity", nullable = false)
     private Long quantity;
 
-    @Column(name = "price_at_purchase")
+    @Column(name = "price_at_purchase", nullable = false, precision = 19, scale = 2)
     private BigDecimal priceAtPurchase;
 
     @Override

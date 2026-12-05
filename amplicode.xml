@@ -2,6 +2,11 @@
 <project version="4">
   <component name="AmplicodePersistenceUnitSettings">
     <persistence-units>
+      <persistence-unit moduleName="gameshop.delivery-service.main" name="Default">
+        <packages>
+          <package value="vit.fill.deliveryservice" />
+        </packages>
+      </persistence-unit>
       <persistence-unit moduleName="gameshop.game-service.main" name="Default">
         <packages>
           <package value="vit.fill.gameservice" />
@@ -12,19 +17,9 @@
           <package value="vit.fill.orderservice" />
         </packages>
       </persistence-unit>
-      <persistence-unit moduleName="gameshop.delivery-service.main" name="Default">
-        <packages>
-          <package value="vit.fill.deliveryservice" />
-        </packages>
-      </persistence-unit>
       <persistence-unit moduleName="gameshop.payment-service.main" name="Default">
         <packages>
           <package value="vit.fill.paymentservice" />
-        </packages>
-      </persistence-unit>
-      <persistence-unit moduleName="gameshop.main" name="Default">
-        <packages>
-          <package value="vit.fill.gameshop" />
         </packages>
       </persistence-unit>
     </persistence-units>

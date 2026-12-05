@@ -1,40 +1,33 @@
 package vit.fill.paymentservice.domain;
 
-import lombok.AllArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 import vit.fill.paymentservice.PaymentEntityRepository;
-import vit.fill.commonlibs.payment.PaymentMethod;
-import vit.fill.commonlibs.payment.PaymentStatus;
-import vit.fill.commonlibs.payment.CreatePaymentRequestDto;
-import vit.fill.commonlibs.payment.CreatePaymentResponseDto;
+import vit.fill.commonlibs.payment.*;
 import vit.fill.paymentservice.api.PaymentEntityMapper;
 
-@Slf4j
 @Service
-@AllArgsConstructor
+@RequiredArgsConstructor
 public class PaymentService {
-
     private final PaymentEntityRepository repository;
     private final PaymentEntityMapper mapper;
 
-    public CreatePaymentResponseDto createPay(
-            CreatePaymentRequestDto requestDto
-    ) {
-        var found = repository.findByOrderId(requestDto.orderId());
-
-        if (found.isPresent()){
-            log.info("This payment already exist");
-            return mapper.toResponseDto(found.get());
+    @Transactional
+    public CreatePaymentResponseDto createPay(CreatePaymentRequestDto request) {
+        // Demo payment provider: CARD succeeds, QR is declined. No real money is charged.
+        var status = request.paymentMethod() == PaymentMethod.QR
+                ? PaymentStatus.PAYMENT_FAILED : PaymentStatus.PAYMENT_SUCCEEDED;
+        repository.insertIfAbsent(request.orderId(), request.totalAmount(),
+                request.paymentMethod().name(), status.name());
+        var payment = repository.findByOrderId(request.orderId()).orElseThrow();
+        if (payment.getPaymentMethod() != request.paymentMethod()
+                || payment.getTotalAmount().compareTo(request.totalAmount()) != 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Payment already exists with different amount or method");
         }
-
-        var status = requestDto.paymentMethod().equals(PaymentMethod.QR)
-                ? PaymentStatus.PAYMENT_FAILED
-                : PaymentStatus.PAYMENT_SUCCEDED;
-
-        var entity = mapper.toEntity(requestDto);
-        entity.setPaymentStatus(status);
-        var savedEntity = repository.save(entity);
-        return mapper.toResponseDto(savedEntity);
+        return mapper.toResponseDto(payment);
     }
 }

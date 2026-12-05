@@ -1,140 +1,128 @@
 package vit.fill.orderservice.domain;
 
-import lombok.extern.slf4j.Slf4j;
-import vit.fill.commonlibs.kafka.DeliveryAssignedEvent;
-import org.springframework.beans.factory.annotation.Value;
-import vit.fill.commonlibs.payment.CreatePaymentResponseDto;
-import vit.fill.commonlibs.kafka.OrderPaidEvent;
-import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
-import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import vit.fill.commonlibs.order.CreateOrderRequestDto;
-import vit.fill.commonlibs.payment.PaymentStatus;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.server.ResponseStatusException;
+import vit.fill.commonlibs.game.GameDto;
+import vit.fill.commonlibs.kafka.DeliveryAssignedEvent;
+import vit.fill.commonlibs.order.*;
+import vit.fill.commonlibs.payment.*;
 import vit.fill.orderservice.domain.db.*;
+import vit.fill.orderservice.external.GameHttpClient;
 import vit.fill.orderservice.external.PaymentHttpClient;
-import vit.fill.commonlibs.order.OrderStatus;
 import java.math.BigDecimal;
-import java.util.concurrent.ThreadLocalRandom;
-import vit.fill.commonlibs.payment.CreatePaymentRequestDto;
+import java.math.RoundingMode;
+import java.util.HashSet;
 
-@Slf4j
-@RequiredArgsConstructor
 @Service
+@RequiredArgsConstructor
 public class OrderProcessor {
-
     private final OrderEntityRepository repository;
     private final PaymentHttpClient paymentHttpClient;
-    private final OrderEntityMapper orderEntityMapper;
-    private final KafkaTemplate<Long, OrderPaidEvent> kafkaTemplate;
+    private final GameHttpClient gameHttpClient;
+    private final OrderEntityMapper mapper;
 
-    @Value("${order-paid-topic}")
-    private String orderPaidTopic;
-
-    public OrderEntity create(CreateOrderRequestDto requestDto) {
-
-        var entity = orderEntityMapper.toEntity(requestDto);
-        entity.setOrderStatus(OrderStatus.PENDING_PAYMENT);
-        calculationForPayment(entity);
-
-        return repository.save(entity);
-    }
-
-
-    public OrderEntity getOrderOrThrow(Long id) {
-        return repository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Not found entity by id = %s".formatted(id) ));
-    }
-
-    private void calculationForPayment(
-            OrderEntity entity
-    ) {
-        BigDecimal totalAmount = BigDecimal.ZERO;
-
-        for (OrderGameEntity game: entity.getGames()){
-            var randomPrice = ThreadLocalRandom.current().nextDouble(1000, 4000);
-            game.setPriceAtPurchase(BigDecimal.valueOf(randomPrice));
-
-            totalAmount = game.getPriceAtPurchase()
-                    .multiply(BigDecimal.valueOf(game.getQuantity()))
-                    .add(totalAmount);
+    @Transactional
+    public OrderDto create(CreateOrderRequestDto request) {
+        var ids = new HashSet<Long>();
+        for (var item : request.games()) {
+            if (!ids.add(item.gameId())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Duplicate game: " + item.gameId());
+            }
         }
-        entity.setTotalAmount(totalAmount);
-    }
-
-    public OrderEntity processPayment(
-            OrderPaymentRequest request
-    ){
-        var entity = getOrderOrThrow(request.orderId());
-
-        if (!entity.getOrderStatus().equals(OrderStatus.PENDING_PAYMENT)){
-            throw new IllegalArgumentException("Order must be status PENDING_PAYMENT");
+        var order = mapper.toEntity(request);
+        order.setOrderStatus(OrderStatus.PENDING_PAYMENT);
+        BigDecimal total = BigDecimal.ZERO;
+        for (var item : order.getGames()) {
+            var game = getGame(item.getGameId());
+            if (game == null || !item.getGameId().equals(game.id()) || game.price() == null
+                    || game.price().signum() <= 0 || game.price().scale() > 2) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid catalog response");
+            }
+            item.setPriceAtPurchase(game.price().setScale(2, RoundingMode.UNNECESSARY));
+            total = total.add(item.getPriceAtPurchase().multiply(BigDecimal.valueOf(item.getQuantity())));
         }
-
-        var pay = paymentHttpClient.createPayment(
-                CreatePaymentRequestDto.builder()
-                .orderId(request.orderId())
-                .paymentMethod(request.paymentMethod())
-                .totalAmount(entity.getTotalAmount())
-                .build()
-        );
-
-        var status = pay.paymentStatus().equals(PaymentStatus.PAYMENT_SUCCEDED)
-                ? OrderStatus.PAID
-                : OrderStatus.PAYMENT_FAILED;
-
-        entity.setOrderStatus(status);
-        sendOrderPaidEvent(entity, pay);
-        return repository.save(entity);
+        order.setTotalAmount(total);
+        return mapper.toOrderDto(repository.save(order));
     }
 
-    private void sendOrderPaidEvent(
-            OrderEntity entity,
-            CreatePaymentResponseDto pay
-    ) {
-        kafkaTemplate.send(
-                orderPaidTopic,
-                entity.getId(),
-                OrderPaidEvent.builder()
-                        .orderId(entity.getId())
-                        .address(entity.getAddress())
-                        .paymentId(pay.paymentId())
-                        .totalAmount(pay.totalAmount())
-                        .paymentMethod(pay.paymentMethod())
-                        .build()
-        ).thenAccept( result -> {
-            log.info("Order paid event sent: id = {}", entity.getId());
-        });
+    @Transactional(readOnly = true)
+    public OrderDto get(Long id) {
+        return mapper.toOrderDto(repository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found: " + id)));
     }
 
-
-    public void processDeliveryAssigned(
-            DeliveryAssignedEvent event
-    ) {
-        var order = getOrderOrThrow(event.orderId());
-
-        if (!order.getOrderStatus().equals(OrderStatus.PAID)){
-            processIncorrectDeliveryState(order);
+    @Transactional
+    public OrderDto processPayment(OrderPaymentRequest request) {
+        var order = lockOrder(request.orderId());
+        if (order.getOrderStatus() != OrderStatus.PENDING_PAYMENT) {
+            if (order.getPaymentId() != null && order.getPaymentMethod() == request.paymentMethod()) {
+                return mapper.toOrderDto(order);
+            }
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Order cannot be paid in its current state");
         }
-        log.info("delivery event: {}", event);
-        log.info("order which found by eventId: {}", order);
-        order.setOrderStatus(OrderStatus.DELIVERY_ASSIGNED);
+        CreatePaymentResponseDto payment;
+        try {
+            payment = paymentHttpClient.createPayment(new CreatePaymentRequestDto(
+                    order.getId(), request.paymentMethod(), order.getTotalAmount()));
+        } catch (RestClientException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Payment service unavailable", ex);
+        }
+        if (payment == null || payment.paymentId() == null || !order.getId().equals(payment.orderId())
+                || payment.paymentMethod() != request.paymentMethod() || payment.totalAmount() == null
+                || order.getTotalAmount().compareTo(payment.totalAmount()) != 0
+                || (payment.paymentStatus() != PaymentStatus.PAYMENT_SUCCEEDED
+                    && payment.paymentStatus() != PaymentStatus.PAYMENT_FAILED)) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid payment response");
+        }
+        order.setPaymentId(payment.paymentId());
+        order.setPaymentMethod(payment.paymentMethod());
+        order.setOrderStatus(payment.paymentStatus() == PaymentStatus.PAYMENT_SUCCEEDED
+                ? OrderStatus.PAID : OrderStatus.PAYMENT_FAILED);
+        order.setPaymentEventPublished(false);
+        // No network publication before the database commit. A scheduled publisher reads PAID rows.
+        return mapper.toOrderDto(repository.save(order));
+    }
+
+    @Transactional
+    public void processDeliveryAssigned(DeliveryAssignedEvent event) {
+        var order = lockOrder(event.orderId());
+        if (order.getOrderStatus() == OrderStatus.DELIVERY_ASSIGNED
+                || order.getOrderStatus() == OrderStatus.DELIVERED) {
+            return;
+        }
+        if (order.getOrderStatus() != OrderStatus.PAID) {
+            throw new IllegalStateException("Delivery requires a paid order: " + event.orderId());
+        }
+        if (event.courierName() == null || event.courierName().isBlank()
+                || event.etaMinutes() == null || event.etaMinutes() <= 0) {
+            throw new IllegalArgumentException("Invalid delivery assignment");
+        }
         order.setCourierName(event.courierName());
         order.setEtaMinutes(event.etaMinutes());
-        log.info("order which found by eventId: {}", order);
-
+        order.setOrderStatus(OrderStatus.DELIVERY_ASSIGNED);
         repository.save(order);
-
-        log.info("Order delivery assigned processed: orderId = {}", order.getId());
     }
 
-    private void processIncorrectDeliveryState(OrderEntity order) {
+    private OrderEntity lockOrder(Long id) {
+        return repository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found: " + id));
+    }
 
-        if (order.getOrderStatus().equals(OrderStatus.DELIVERY_ASSIGNED)){
-            log.info("Order delivery already processed: id = {}", order.getId());
-        } else {
-            log.error("Order have incorrect state id = {}", order.getId());
+    private GameDto getGame(Long id) {
+        try {
+            return gameHttpClient.get(id);
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value() == 404) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown game: " + id);
+            }
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Catalog unavailable", ex);
+        } catch (RestClientException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Catalog unavailable", ex);
         }
-
     }
 }
